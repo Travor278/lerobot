@@ -13,6 +13,9 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
+import os
+import shutil
+import subprocess
 from pathlib import Path
 
 from torch.optim import Optimizer
@@ -56,10 +59,32 @@ def load_training_step(save_dir: Path) -> int:
 
 def update_last_checkpoint(checkpoint_dir: Path) -> Path:
     last_checkpoint_dir = checkpoint_dir.parent / LAST_CHECKPOINT_LINK
-    if last_checkpoint_dir.is_symlink():
+    if last_checkpoint_dir.is_symlink() or last_checkpoint_dir.is_file():
         last_checkpoint_dir.unlink()
+    elif hasattr(last_checkpoint_dir, "is_junction") and last_checkpoint_dir.is_junction():
+        os.rmdir(last_checkpoint_dir)
+    elif last_checkpoint_dir.is_dir():
+        shutil.rmtree(last_checkpoint_dir)
+
     relative_target = checkpoint_dir.relative_to(checkpoint_dir.parent)
-    last_checkpoint_dir.symlink_to(relative_target)
+    try:
+        last_checkpoint_dir.symlink_to(relative_target)
+    except OSError:
+        if os.name != "nt":
+            raise
+
+        # Junctions do not require Developer Mode/admin privileges and behave like directories for resume logic.
+        result = subprocess.run(
+            ["cmd", "/c", "mklink", "/J", str(last_checkpoint_dir), str(checkpoint_dir)],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if result.returncode != 0:
+            raise OSError(
+                f"Failed to create checkpoint alias at '{last_checkpoint_dir}': {result.stderr or result.stdout}"
+            )
+    return last_checkpoint_dir
 
 
 def save_checkpoint(

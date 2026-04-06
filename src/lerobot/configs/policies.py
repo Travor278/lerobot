@@ -31,7 +31,7 @@ from lerobot.optim.optimizers import OptimizerConfig
 from lerobot.optim.schedulers import LRSchedulerConfig
 from lerobot.utils.constants import ACTION, OBS_STATE
 from lerobot.utils.device_utils import auto_select_torch_device, is_amp_available, is_torch_device_available
-from lerobot.utils.hub import HubMixin
+from lerobot.utils.hub import HubMixin, normalize_hub_repo_id
 
 T = TypeVar("T", bound="PreTrainedConfig")
 logger = getLogger(__name__)
@@ -178,17 +178,19 @@ class PreTrainedConfig(draccus.ChoiceRegistry, HubMixin, abc.ABC):  # type: igno
         revision: str | None = None,
         **policy_kwargs: Any,
     ) -> T:
-        model_id = str(pretrained_name_or_path)
+        model_path = Path(pretrained_name_or_path)
+        model_id = str(model_path if model_path.exists() else pretrained_name_or_path)
+        hub_model_id = normalize_hub_repo_id(pretrained_name_or_path)
         config_file: str | None = None
-        if Path(model_id).is_dir():
+        if model_path.is_dir():
             if CONFIG_NAME in os.listdir(model_id):
                 config_file = os.path.join(model_id, CONFIG_NAME)
             else:
-                logger.error(f"{CONFIG_NAME} not found in {Path(model_id).resolve()}")
+                logger.error(f"{CONFIG_NAME} not found in {model_path.resolve()}")
         else:
             try:
                 config_file = hf_hub_download(
-                    repo_id=model_id,
+                    repo_id=hub_model_id,
                     filename=CONFIG_NAME,
                     revision=revision,
                     cache_dir=cache_dir,
@@ -200,7 +202,7 @@ class PreTrainedConfig(draccus.ChoiceRegistry, HubMixin, abc.ABC):  # type: igno
                 )
             except HfHubHTTPError as e:
                 raise FileNotFoundError(
-                    f"{CONFIG_NAME} not found on the HuggingFace Hub in {model_id}"
+                    f"{CONFIG_NAME} not found on the HuggingFace Hub in {hub_model_id}"
                 ) from e
 
         # HACK: Parse the original config to get the config subclass, so that we can

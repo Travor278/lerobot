@@ -32,7 +32,7 @@ from torch import Tensor, nn
 from lerobot.configs.policies import PreTrainedConfig
 from lerobot.configs.train import TrainPipelineConfig
 from lerobot.policies.utils import log_model_loading_keys
-from lerobot.utils.hub import HubMixin
+from lerobot.utils.hub import HubMixin, normalize_hub_repo_id
 
 T = TypeVar("T", bound="PreTrainedPolicy")
 
@@ -91,6 +91,9 @@ class PreTrainedPolicy(nn.Module, HubMixin, abc.ABC):
         The policy is set in evaluation mode by default using `policy.eval()` (dropout modules are
         deactivated). To train it, you should first set it back in training mode with `policy.train()`.
         """
+        model_path = Path(pretrained_name_or_path)
+        model_id = str(model_path if model_path.exists() else pretrained_name_or_path)
+        hub_model_id = normalize_hub_repo_id(pretrained_name_or_path)
         if config is None:
             config = PreTrainedConfig.from_pretrained(
                 pretrained_name_or_path=pretrained_name_or_path,
@@ -103,16 +106,15 @@ class PreTrainedPolicy(nn.Module, HubMixin, abc.ABC):
                 revision=revision,
                 **kwargs,
             )
-        model_id = str(pretrained_name_or_path)
         instance = cls(config, **kwargs)
-        if os.path.isdir(model_id):
+        if model_path.is_dir():
             print("Loading weights from local directory")
             model_file = os.path.join(model_id, SAFETENSORS_SINGLE_FILE)
             policy = cls._load_as_safetensor(instance, model_file, config.device, strict)
         else:
             try:
                 model_file = hf_hub_download(
-                    repo_id=model_id,
+                    repo_id=hub_model_id,
                     filename=SAFETENSORS_SINGLE_FILE,
                     revision=revision,
                     cache_dir=cache_dir,
@@ -125,7 +127,7 @@ class PreTrainedPolicy(nn.Module, HubMixin, abc.ABC):
                 policy = cls._load_as_safetensor(instance, model_file, config.device, strict)
             except HfHubHTTPError as e:
                 raise FileNotFoundError(
-                    f"{SAFETENSORS_SINGLE_FILE} not found on the HuggingFace Hub in {model_id}"
+                    f"{SAFETENSORS_SINGLE_FILE} not found on the HuggingFace Hub in {hub_model_id}"
                 ) from e
 
         policy.to(config.device)

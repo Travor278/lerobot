@@ -47,7 +47,7 @@ from safetensors.torch import load_file, save_file
 
 from lerobot.configs.types import PipelineFeatureType, PolicyFeature
 from lerobot.types import EnvAction, EnvTransition, PolicyAction, RobotAction, RobotObservation, TransitionKey
-from lerobot.utils.hub import HubMixin
+from lerobot.utils.hub import HubMixin, normalize_hub_repo_id
 
 from .converters import batch_to_transition, create_transition, transition_to_batch
 
@@ -628,6 +628,7 @@ class DataProcessorPipeline[TInput, TOutput](HubMixin):
             FileNotFoundError: If config file cannot be found locally or on Hub
         """
         model_path = Path(model_id)
+        hub_model_id = normalize_hub_repo_id(model_id)
 
         if model_path.is_dir():
             # Directory: load specified config from directory
@@ -652,7 +653,7 @@ class DataProcessorPipeline[TInput, TOutput](HubMixin):
             # Hub: download specified config
             try:
                 config_path = hf_hub_download(
-                    repo_id=model_id,
+                    repo_id=hub_model_id,
                     filename=config_filename,
                     repo_type="model",
                     **hub_download_kwargs,
@@ -663,7 +664,7 @@ class DataProcessorPipeline[TInput, TOutput](HubMixin):
 
             except Exception as e:
                 raise FileNotFoundError(
-                    f"Could not find '{config_filename}' on the HuggingFace Hub at '{model_id}'"
+                    f"Could not find '{config_filename}' on the HuggingFace Hub at '{hub_model_id}'"
                 ) from e
 
     @classmethod
@@ -974,7 +975,7 @@ class DataProcessorPipeline[TInput, TOutput](HubMixin):
         else:
             # Download from Hub
             state_path = hf_hub_download(
-                repo_id=model_id,
+                repo_id=normalize_hub_repo_id(model_id),
                 filename=state_filename,
                 repo_type="model",
                 **hub_download_kwargs,

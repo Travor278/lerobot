@@ -13,6 +13,7 @@
 # limitations under the License.
 
 import copy
+import logging
 
 import torch
 from torch import nn
@@ -58,6 +59,18 @@ def get_intermediate_size(hidden_dim, ffn_dim_multiplier=4, multiple_of=256):
     return hidden_dim
 
 
+def load_processor_with_fallback(model_id: str):
+    try:
+        return AutoProcessor.from_pretrained(model_id)
+    except Exception as exc:
+        logging.warning(
+            "Falling back to local cached processor files for %s after online load failed: %s",
+            model_id,
+            exc,
+        )
+        return AutoProcessor.from_pretrained(model_id, local_files_only=True)
+
+
 class SmolVLMWithExpertModel(nn.Module):
     def __init__(
         self,
@@ -84,7 +97,7 @@ class SmolVLMWithExpertModel(nn.Module):
         else:
             config = AutoConfig.from_pretrained(model_id)
             self.vlm = SmolVLMForConditionalGeneration(config=config)
-        self.processor = AutoProcessor.from_pretrained(model_id)
+        self.processor = load_processor_with_fallback(model_id)
         if num_vlm_layers > 0:
             print(f"Reducing the number of VLM layers to {num_vlm_layers} ...")
             self.get_vlm_model().text_model.layers = self.get_vlm_model().text_model.layers[:num_vlm_layers]

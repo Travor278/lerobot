@@ -23,6 +23,19 @@ from huggingface_hub.utils import validate_hf_hub_args
 T = TypeVar("T", bound="HubMixin")
 
 
+def normalize_hub_repo_id(pretrained_name_or_path: str | Path) -> str:
+    """Keep Hub repo ids portable when they originate from Windows Path objects."""
+    return str(pretrained_name_or_path).replace("\\", "/")
+
+
+def resolve_pretrained_name_or_path(pretrained_name_or_path: str | Path) -> str | Path:
+    """Preserve existing local paths, but keep Hub repo ids as forward-slash strings."""
+    local_path = Path(pretrained_name_or_path)
+    if local_path.exists():
+        return local_path
+    return normalize_hub_repo_id(pretrained_name_or_path)
+
+
 class HubMixin:
     """
     A Mixin containing the functionality to push an object to the hub.

@@ -22,6 +22,7 @@ import contextlib
 import logging
 import shutil
 import tempfile
+import time
 from pathlib import Path
 
 import datasets
@@ -58,6 +59,28 @@ from lerobot.datasets.video_utils import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+def _safe_rmtree(path: Path, retries: int = 6, delay_s: float = 0.2) -> None:
+    """Best-effort temporary directory cleanup for Windows image recording.
+
+    Some Windows file handles are released slightly after image embedding completes.
+    Retrying keeps recording robust while still cleaning up in the common case.
+    """
+    if not path.is_dir():
+        return
+
+    for attempt in range(retries):
+        try:
+            shutil.rmtree(path)
+            return
+        except FileNotFoundError:
+            return
+        except PermissionError:
+            if attempt == retries - 1:
+                logger.warning("Could not remove temporary image directory: %s", path)
+                return
+            time.sleep(delay_s * (attempt + 1))
 
 
 def _encode_video_worker(
@@ -529,7 +552,7 @@ class DatasetWriter:
             for cam_key in self._meta.image_keys:
                 img_dir = self._get_image_file_dir(episode_index, cam_key)
                 if img_dir.is_dir():
-                    shutil.rmtree(img_dir)
+                    _safe_rmtree(img_dir)
 
         self.episode_buffer = self._create_episode_buffer()
 

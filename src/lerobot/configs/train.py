@@ -28,7 +28,7 @@ from lerobot.configs.default import DatasetConfig, EvalConfig, PeftConfig, WandB
 from lerobot.configs.policies import PreTrainedConfig
 from lerobot.optim import OptimizerConfig
 from lerobot.optim.schedulers import LRSchedulerConfig
-from lerobot.utils.hub import HubMixin
+from lerobot.utils.hub import HubMixin, normalize_hub_repo_id, resolve_pretrained_name_or_path
 
 TRAIN_CONFIG_NAME = "train_config.json"
 
@@ -88,7 +88,8 @@ class TrainPipelineConfig(HubMixin):
             # Only load the policy config
             cli_overrides = parser.get_cli_overrides("policy")
             self.policy = PreTrainedConfig.from_pretrained(policy_path, cli_overrides=cli_overrides)
-            self.policy.pretrained_path = Path(policy_path)
+            # Keep Hub ids as forward-slash strings; only local checkpoints become Paths.
+            self.policy.pretrained_path = resolve_pretrained_name_or_path(policy_path)
         elif self.resume:
             # The entire train config is already loaded, we just need to get the checkpoint dir
             config_path = parser.parse_arg("config_path")
@@ -177,19 +178,21 @@ class TrainPipelineConfig(HubMixin):
         revision: str | None = None,
         **kwargs: Any,
     ) -> "TrainPipelineConfig":
-        model_id = str(pretrained_name_or_path)
+        model_path = Path(pretrained_name_or_path)
+        model_id = str(model_path if model_path.exists() else pretrained_name_or_path)
+        hub_model_id = normalize_hub_repo_id(pretrained_name_or_path)
         config_file: str | None = None
-        if Path(model_id).is_dir():
+        if model_path.is_dir():
             if TRAIN_CONFIG_NAME in os.listdir(model_id):
                 config_file = os.path.join(model_id, TRAIN_CONFIG_NAME)
             else:
-                print(f"{TRAIN_CONFIG_NAME} not found in {Path(model_id).resolve()}")
-        elif Path(model_id).is_file():
+                print(f"{TRAIN_CONFIG_NAME} not found in {model_path.resolve()}")
+        elif model_path.is_file():
             config_file = model_id
         else:
             try:
                 config_file = hf_hub_download(
-                    repo_id=model_id,
+                    repo_id=hub_model_id,
                     filename=TRAIN_CONFIG_NAME,
                     revision=revision,
                     cache_dir=cache_dir,
@@ -201,7 +204,7 @@ class TrainPipelineConfig(HubMixin):
                 )
             except HfHubHTTPError as e:
                 raise FileNotFoundError(
-                    f"{TRAIN_CONFIG_NAME} not found on the HuggingFace Hub in {model_id}"
+                    f"{TRAIN_CONFIG_NAME} not found on the HuggingFace Hub in {hub_model_id}"
                 ) from e
 
         cli_args = kwargs.pop("cli_args", [])
